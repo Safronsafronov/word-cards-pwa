@@ -29,6 +29,14 @@ export class WordBaseView {
     this.isActive = true;
 
     this._unsub = store.subscribe(() => this.onStoreChange());
+    container.addEventListener('scroll', () => this.updateScrollArrows(), { passive: true });
+  }
+
+  showGrid() {
+    this.mode = 'grid';
+    this.currentCollection = null;
+    this.render();
+    this.container.scrollTop = 0;
   }
 
   activate() { this.isActive = true; this.render(); }
@@ -46,6 +54,17 @@ export class WordBaseView {
   render() {
     this.container.innerHTML = this.mode === 'grid' ? this.renderGrid() : this.renderDetail();
     this.bind();
+    this.updateScrollArrows();
+  }
+
+  // The arrows show only when there is somewhere to go.
+  updateScrollArrows() {
+    const up = this.container.querySelector('[data-action="scroll-top"]');
+    const down = this.container.querySelector('[data-action="scroll-bottom"]');
+    if (!up || !down) return;
+    const { scrollTop, scrollHeight, clientHeight } = this.container;
+    up.hidden = scrollTop < 8;
+    down.hidden = scrollHeight - clientHeight - scrollTop < 8;
   }
 
   // ---------- Collections grid ----------
@@ -59,9 +78,11 @@ export class WordBaseView {
         <button class="icon-btn" data-action="open-settings">${iconMarkup('gear')}</button>
       </div>
       <div class="collections-grid">
-        ${this.store.collections.map(c => this.renderTile(c, metrics[c.id])).join('')}
+        ${this.store.collectionsPinnedFirst().map(c => this.renderTile(c, metrics[c.id])).join('')}
       </div>
-      <button class="fab" data-action="create-collection">${iconMarkup('plus')}</button>
+      <div class="float-layer">
+        <button class="fab" data-action="create-collection">${iconMarkup('plus')}</button>
+      </div>
     `;
   }
 
@@ -69,7 +90,7 @@ export class WordBaseView {
     const metrics = m || { total: 0, newCount: 0, toStudy: 0, studiedCount: 0 };
     return `
       <div class="collection-tile" data-action="open-collection" data-id="${collection.id}">
-        <div class="ct-title-row">${iconMarkup('stackFill')}<span class="ct-title">${escapeHTML(collection.title)}</span></div>
+        <div class="ct-title-row">${iconMarkup('stackFill')}<span class="ct-title">${escapeHTML(collection.title)}</span>${collection.pinned ? `<span class="ct-pin">${iconMarkup('pin')}</span>` : ''}</div>
         <div class="ct-bottom">
           <div>
             <div class="ct-count">${metrics.total}</div>
@@ -81,7 +102,6 @@ export class WordBaseView {
             <div class="ct-status-line"><span style="color:var(--status-studied)">${iconMarkup('checkSeal')}</span><span class="n">${metrics.studiedCount}</span></div>
           </div>
         </div>
-        <button class="collection-tile-delete" data-action="delete-collection" data-id="${collection.id}">${iconMarkup('trash')}</button>
       </div>
     `;
   }
@@ -114,8 +134,8 @@ export class WordBaseView {
         <button class="sheet-refresh" data-action="refresh-sheet" aria-label="Refresh from Google Sheet">${iconMarkup('refresh')}</button>
         ` : `
         <button class="icon-btn sm" data-action="swap-collection">${iconMarkup('swap')}</button>
-        <button class="wl-select-btn" data-action="toggle-selection">${this.selectionMode ? 'Done' : 'Select'}</button>
         `}
+        <button class="wl-select-btn" data-action="toggle-selection">${this.selectionMode ? 'Done' : 'Select'}</button>
       </div>
       <div class="search-bar">
         ${iconMarkup('search')}
@@ -127,9 +147,15 @@ export class WordBaseView {
       <div class="word-list" id="word-list">
         ${this.renderWordListInner(items, hasQuery)}
       </div>
-      <button class="fab ${this.selectionMode ? 'danger' : ''}" data-action="fab-action" ${this.selectionMode && this.selectedIDs.size === 0 ? 'disabled' : ''}>
-        ${iconMarkup(this.selectionMode ? 'trash' : 'plus')}
-      </button>
+      <div class="float-layer">
+        <div class="scroll-arrows">
+          <button class="scroll-arrow up" data-action="scroll-top" aria-label="Scroll to top" hidden>${iconMarkup('chevronDown')}</button>
+          <button class="scroll-arrow" data-action="scroll-bottom" aria-label="Scroll to bottom" hidden>${iconMarkup('chevronDown')}</button>
+        </div>
+        <button class="fab ${this.selectionMode ? 'danger' : ''}" data-action="fab-action" ${this.selectionMode && this.selectedIDs.size === 0 ? 'disabled' : ''}>
+          ${iconMarkup(this.selectionMode ? 'trash' : 'plus')}
+        </button>
+      </div>
     `;
   }
 
@@ -173,14 +199,7 @@ export class WordBaseView {
 
     if (this.mode === 'grid') {
       this.container.querySelectorAll('[data-action="open-collection"]').forEach(tile => {
-        this.bindLongPress(tile, () => this.confirmDeleteCollection(tile.dataset.id));
-        tile.addEventListener('click', (e) => {
-          if (e.target.closest('[data-action="delete-collection"]')) return;
-          this.openCollection(tile.dataset.id);
-        });
-      });
-      this.container.querySelectorAll('[data-action="delete-collection"]').forEach(b => {
-        b.onclick = (e) => { e.stopPropagation(); this.confirmDeleteCollection(b.dataset.id); };
+        this.bindPress(tile, () => this.openCollection(tile.dataset.id), () => this.openCollectionMenu(tile.dataset.id));
       });
       const createBtn = this.container.querySelector('[data-action="create-collection"]');
       if (createBtn) createBtn.onclick = () => this.openCreateCollection();
@@ -188,7 +207,9 @@ export class WordBaseView {
     }
 
     // detail mode
-    this.container.querySelector('[data-action="back-to-grid"]').onclick = () => { this.mode = 'grid'; this.currentCollection = null; this.render(); };
+    this.container.querySelector('[data-action="back-to-grid"]').onclick = () => this.showGrid();
+    this.container.querySelector('[data-action="scroll-top"]').onclick = () => this.container.scrollTo({ top: 0, behavior: 'smooth' });
+    this.container.querySelector('[data-action="scroll-bottom"]').onclick = () => this.container.scrollTo({ top: this.container.scrollHeight, behavior: 'smooth' });
     const refresh = this.container.querySelector('[data-action="refresh-sheet"]');
     if (refresh) refresh.onclick = () => this.refreshSheet(refresh);
     const swap = this.container.querySelector('[data-action="swap-collection"]');
@@ -216,6 +237,7 @@ export class WordBaseView {
     const fab = this.container.querySelector('[data-action="fab-action"]');
     if (fab) fab.onclick = () => {
       if (this.selectionMode) {
+        if (this.isLinked) { this.confirmDeleteSheetWords([...this.selectedIDs]); return; }
         this.store.deleteItems(this.selectedIDs);
         this.selectedIDs.clear();
         this.selectionMode = false;
@@ -233,37 +255,110 @@ export class WordBaseView {
     const list = this.container.querySelector('#word-list');
     list.innerHTML = this.renderWordListInner(items, hasQuery);
     this.bindWordRows();
+    this.updateScrollArrows();
 
     const fab = this.container.querySelector('[data-action="fab-action"]');
     if (fab) fab.disabled = this.selectionMode && this.selectedIDs.size === 0;
   }
 
   bindWordRows() {
-    if (this.isLinked) return; // mirrored from the sheet: read-only
     this.container.querySelectorAll('[data-action="word-row"]').forEach(row => {
       const id = row.dataset.id;
-      this.bindLongPress(row, () => this.confirmDeleteWord(id));
-      row.addEventListener('click', () => {
+      this.bindPress(row, () => {
         if (this.selectionMode) {
           if (this.selectedIDs.has(id)) this.selectedIDs.delete(id); else this.selectedIDs.add(id);
           this.refreshWordList();
         } else {
-          const item = this.store.items.find(i => i.id === id);
-          if (item) this.openWordEditor({ mode: 'edit', item });
+          this.editWord(id);
         }
-      });
+      }, () => { if (!this.selectionMode) this.openWordMenu(id); });
     });
   }
 
-  bindLongPress(el, onLongPress) {
+  // A tap and a long press (or right click) on the same element.
+  bindPress(el, onTap, onLongPress) {
     let timer = null;
-    const start = () => { timer = setTimeout(onLongPress, LONG_PRESS_MS); };
-    const cancel = () => { if (timer) { clearTimeout(timer); timer = null; } };
-    el.addEventListener('pointerdown', start);
+    let fired = false;
+    let startX = 0;
+    let startY = 0;
+    const cancel = () => { clearTimeout(timer); timer = null; el.classList.remove('pressing'); };
+    const fire = () => {
+      cancel();
+      if (fired) return; // the timer and `contextmenu` can both report one press
+      fired = true;
+      navigator.vibrate?.(15); // Android only: iOS has no vibration for web apps
+      onLongPress();
+    };
+    el.addEventListener('pointerdown', (e) => {
+      fired = false;
+      if (e.button !== 0) return;
+      startX = e.clientX;
+      startY = e.clientY;
+      el.classList.add('pressing');
+      timer = setTimeout(fire, LONG_PRESS_MS);
+    });
+    el.addEventListener('pointermove', (e) => { if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) cancel(); });
     el.addEventListener('pointerup', cancel);
     el.addEventListener('pointerleave', cancel);
     el.addEventListener('pointercancel', cancel);
-    el.addEventListener('contextmenu', (e) => { e.preventDefault(); onLongPress(); });
+    el.addEventListener('contextmenu', (e) => { e.preventDefault(); fire(); });
+    el.addEventListener('click', () => { if (!fired) onTap(); }); // releasing a long press is not a tap
+  }
+
+  editWord(id) {
+    const item = this.store.items.find(i => i.id === id);
+    if (item) this.openWordEditor({ mode: 'edit', item });
+  }
+
+  // A bottom sheet with one button per action.
+  openMenu(title, actions) {
+    openSheet({
+      title,
+      bodyHTML: actions.map(([label, , style = ''], i) => `<button class="secondary-list-btn ${style}" data-index="${i}">${label}</button>`).join('')
+        + '<button class="secondary-list-btn" data-index="cancel">Cancel</button>',
+      showHeader: false,
+      onOpen: (body) => body.querySelectorAll('[data-index]').forEach(button => {
+        button.onclick = () => { closeSheet(); actions[button.dataset.index]?.[1](); };
+      }),
+    });
+  }
+
+  openWordMenu(id) {
+    this.openMenu('Card', [
+      ['Edit', () => this.editWord(id)],
+      ['Delete', () => (this.isLinked ? this.confirmDeleteSheetWords([id]) : this.confirmDeleteWord(id)), 'destructive'],
+    ]);
+  }
+
+  openCollectionMenu(id) {
+    const collection = this.store.collections.find(c => c.id === id);
+    if (!collection) return;
+    this.openMenu(collection.title, [
+      [collection.pinned ? 'Unpin' : 'Pin', () => this.store.togglePinCollection(id)],
+      ['Rename', () => this.openRenameCollection(id)],
+      ['Delete', () => this.confirmDeleteCollection(id), 'destructive'],
+    ]);
+  }
+
+  openRenameCollection(id) {
+    const collection = this.store.collections.find(c => c.id === id);
+    if (!collection) return;
+    openSheet({
+      title: 'Rename Collection',
+      bodyHTML: `
+        <div class="form-row">
+          <label>Collection Name</label>
+          <input type="text" id="rename-collection-title" value="${escapeHTML(collection.title)}">
+        </div>
+      `,
+      doneLabel: 'Save',
+      onDone: () => {
+        const title = document.getElementById('rename-collection-title').value;
+        if (!title.trim()) return false;
+        this.store.renameCollection(id, title);
+      },
+      onOpen: (body) => body.querySelector('#rename-collection-title').focus(),
+    });
   }
 
   openCollection(id) {
@@ -276,6 +371,8 @@ export class WordBaseView {
     this.selectionMode = false;
     this.selectedIDs.clear();
     this.render();
+    this.container.scrollTop = 0;
+    this.updateScrollArrows();
   }
 
   confirmDeleteCollection(id) {
@@ -309,6 +406,36 @@ export class WordBaseView {
         body.querySelector('[data-action="cancel"]').onclick = () => closeSheet();
       },
     });
+  }
+
+  confirmDeleteSheetWords(ids) {
+    const collectionID = this.currentCollection.id;
+    openSheet({
+      title: 'Delete Card',
+      bodyHTML: `
+        <p style="font-size:14px;color:var(--text-secondary);margin:8px 0 16px;">Cards to delete: ${ids.length}. Their rows will be deleted from the Google Sheet too.</p>
+        <button class="secondary-list-btn destructive" data-action="confirm-delete">Delete</button>
+        <button class="secondary-list-btn" data-action="cancel">Cancel</button>
+      `,
+      showHeader: false,
+      onOpen: (body) => {
+        body.querySelector('[data-action="confirm-delete"]').onclick = () => { closeSheet(); this.deleteSheetWords(collectionID, ids); };
+        body.querySelector('[data-action="cancel"]').onclick = () => closeSheet();
+      },
+    });
+  }
+
+  async deleteSheetWords(collectionID, ids) {
+    showToast('Deleting from the sheet…');
+    try {
+      await this.store.deleteSheetWords(collectionID, ids);
+      this.selectedIDs.clear();
+      this.selectionMode = false;
+      this.render();
+      showToast('Deleted.');
+    } catch (error) {
+      showToast(error.message);
+    }
   }
 
   openCreateCollection() {
@@ -368,6 +495,17 @@ export class WordBaseView {
         body.querySelector('[data-action="cancel"]').onclick = () => closeSheet();
       },
     });
+  }
+
+  async saveSheetWord(item, english, translation, frontSide) {
+    showToast('Saving to the sheet…');
+    try {
+      await this.store.saveSheetWord(item.id, english, translation, frontSide);
+      showToast('Saved.');
+    } catch (error) {
+      showToast(error.message);
+      this.openWordEditor({ mode: 'edit', item: { ...item, english, translation, frontSide } });
+    }
   }
 
   openLinkPrompt() {
@@ -490,6 +628,7 @@ export class WordBaseView {
           return false;
         }
         if (mode === 'add') this.store.addWord(this.currentCollection.id, eng, tr, frontSide);
+        else if (this.store.isLinked(item.collectionID)) this.saveSheetWord(item, eng, tr, frontSide);
         else this.store.updateWord(item.id, eng, tr, frontSide);
       },
       onOpen: (body) => {

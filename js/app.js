@@ -57,6 +57,10 @@ async function main() {
       views.training.requestExitToDashboard();
       return;
     }
+    if (key === activeTab && key === 'wordbase') {
+      views.wordbase.showGrid();
+      return;
+    }
     activeTab = key;
     for (const k of Object.keys(screens)) {
       const isActive = k === key;

@@ -33,7 +33,7 @@ export function parseFrontSide(value) {
 const key = (phrase) => phrase.trim().toLowerCase();
 
 // Comma separated CSV with quoted fields, which may contain commas, quotes and line breaks.
-function parse(text) {
+export function parseCSV(text) {
   const source = text.replace(/\uFEFF/g, '').replace(/\r\n/g, '\n');
   const records = [];
   let record = [];
@@ -60,43 +60,58 @@ function parse(text) {
   return records;
 }
 
+// Column D holds row ids (plain numbers, typed or written by the app), so a card survives a renamed phrase.
+export const ID_COLUMN = 3;
+export const isSheetID = (value) => /^\d+$/.test(value);
+
 // Rows that have a phrase, one per phrase (the first one wins).
 export function sheetRows(text) {
-  const records = parse(text);
+  const records = parseCSV(text);
   if (records.length && isHeaderRow(records[0])) records.shift();
 
   const seen = new Set();
+  const seenIDs = new Set();
   const rows = [];
   for (const record of records) {
     const [phrase = '', translation = '', side = ''] = record.map(f => f.trim());
     if (!phrase || seen.has(key(phrase))) continue;
     seen.add(key(phrase));
-    rows.push({ phrase, translation, frontSide: parseFrontSide(side) || CardFrontSide.english });
+    // A copied row brings its id along: only the first one keeps it.
+    const id = (record[ID_COLUMN] || '').trim();
+    const sheetID = isSheetID(id) && !seenIDs.has(id) ? id : null;
+    if (sheetID) seenIDs.add(sheetID);
+    rows.push({ phrase, translation, frontSide: parseFrontSide(side) || CardFrontSide.english, sheetID });
   }
   return rows;
 }
 
-// Makes the collection mirror the rows. Cards with the same phrase keep their progress.
+// Makes the collection mirror the rows. Cards with the same row id or phrase keep their progress.
 export function mergeSheet(items, rows, collectionID) {
   const current = items.filter(i => i.collectionID === collectionID);
-  const existing = new Map();
+  // Ids are matched first, so that a renamed row is not taken over by another one with its old phrase.
+  const byID = new Map(current.filter(i => i.sheetID).map(i => [i.sheetID, i]));
+  const matches = rows.map(row => (row.sheetID && byID.get(row.sheetID)) || null);
+  const claimed = new Set(matches);
+  const byPhrase = new Map();
   for (const item of current) {
-    if (!existing.has(key(item.english))) existing.set(key(item.english), item);
+    if (!claimed.has(item) && !byPhrase.has(key(item.english))) byPhrase.set(key(item.english), item);
   }
 
   const mirrored = [];
-  for (const { phrase, translation, frontSide } of rows) {
-    const match = existing.get(key(phrase));
+  rows.forEach(({ phrase, translation, frontSide, sheetID }, index) => {
+    const match = matches[index] || byPhrase.get(key(phrase));
+    const id = sheetID ? { sheetID } : {};
     if (!translation) {
       if (match) mirrored.push(match);
     } else if (!match) {
-      mirrored.push(makeVocabItem({ collectionID, english: phrase, translation, frontSide }));
-    } else if (match.english === phrase && match.translation === translation && match.frontSide === frontSide) {
+      mirrored.push({ ...makeVocabItem({ collectionID, english: phrase, translation, frontSide }), ...id });
+    } else if (match.english === phrase && match.translation === translation && match.frontSide === frontSide
+      && (!sheetID || match.sheetID === sheetID)) {
       mirrored.push(match);
     } else {
-      mirrored.push({ ...match, english: phrase, translation, frontSide });
+      mirrored.push({ ...match, english: phrase, translation, frontSide, ...id });
     }
-  }
+  });
 
   const changed = mirrored.length !== current.length || mirrored.some((item, i) => item !== current[i]);
   if (!changed) return { items, removedIDs: new Set(), changed };
