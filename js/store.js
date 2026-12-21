@@ -239,6 +239,26 @@ export class VocabStore extends Emitter {
     return collection;
   }
 
+  renameCollection(id, title) {
+    const collection = this.collections.find(c => c.id === id);
+    if (!collection || !title.trim()) return;
+    collection.title = title.trim();
+    this._commitChange();
+  }
+
+  togglePinCollection(id) {
+    const collection = this.collections.find(c => c.id === id);
+    if (!collection) return;
+    if (collection.pinned) delete collection.pinned;
+    else collection.pinned = true;
+    this._commitChange();
+  }
+
+  // Pinned collections first, otherwise in the order they were created.
+  collectionsPinnedFirst() {
+    return [...this.collections].sort((a, b) => Boolean(b.pinned) - Boolean(a.pinned));
+  }
+
   deleteCollection(id) {
     if (!this.collections.some(c => c.id === id)) return;
     const idsInCollection = new Set(this.items.filter(i => i.collectionID === id).map(i => i.id));

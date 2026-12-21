@@ -1,4 +1,4 @@
-const CACHE_NAME = 'wordcardsmvp-v4';
+const CACHE_NAME = 'wordcardsmvp-v5';
 
 const PRECACHE_URLS = [
   './',

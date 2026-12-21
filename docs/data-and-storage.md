@@ -4,7 +4,7 @@
 
 **Карточка**: `id`, `collectionID`, `english`, `translation`, `frontSide`, `nextReview`, `cycleStatus`, `cycleStreak`, `lapses`, `createdAt`, `sheetID` (ID строки таблицы, только у связанных карточек). Поля `intervalDays`, `easeFactor`, `learningState`, `learningStepIndex` записываются, но на расписание не влияют.
 
-**Подборка**: `id`, `title`, `createdAt`, `sheetURL` (только у связанных с таблицей).
+**Подборка**: `id`, `title`, `createdAt`, `sheetURL` (только у связанных с таблицей), `pinned` (только у закреплённых).
 
 **Событие ответа**: `id`, `itemID`, `result`, `date`.
 
