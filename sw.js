@@ -1,4 +1,4 @@
-const CACHE_NAME = 'wordcardsmvp-v2';
+const CACHE_NAME = 'wordcardsmvp-v3';
 
 const PRECACHE_URLS = [
   './',
@@ -11,6 +11,7 @@ const PRECACHE_URLS = [
   'js/dateutils.js',
   'js/icons.js',
   'js/ui.js',
+  'js/sheetSync.js',
   'js/views/collectionFilter.js',
   'js/views/training.js',
   'js/views/wordbase.js',
@@ -42,6 +43,8 @@ self.addEventListener('activate', (event) => {
 // Cache-first, falling back to network, then updating the cache in the background.
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  // Google Sheets must always come from the network, never from this cache.
+  if (new URL(event.request.url).origin !== self.location.origin) return;
 
   event.respondWith(
     caches.match(event.request).then((cached) => {

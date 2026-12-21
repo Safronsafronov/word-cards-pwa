@@ -1,6 +1,7 @@
 // Small generic UI helpers: bottom sheet, toast. Kept framework-free on purpose.
 
 let sheetStack = [];
+let closeTimer = null;
 
 export function openSheet({ title, bodyHTML, doneLabel = 'Done', onDone = null, onOpen = null, showHeader = true }) {
   const backdrop = document.getElementById('sheet-backdrop');
@@ -19,6 +20,7 @@ export function openSheet({ title, bodyHTML, doneLabel = 'Done', onDone = null, 
   };
   body.innerHTML = bodyHTML;
 
+  clearTimeout(closeTimer); // a just-closed sheet must not hide this one
   backdrop.classList.add('open');
   requestAnimationFrame(() => sheet.classList.add('open'));
   backdrop.onclick = (e) => { if (e.target === backdrop) closeSheet(); };
@@ -30,7 +32,7 @@ export function closeSheet() {
   const backdrop = document.getElementById('sheet-backdrop');
   const sheet = document.getElementById('sheet');
   sheet.classList.remove('open');
-  setTimeout(() => { backdrop.classList.remove('open'); }, 280);
+  closeTimer = setTimeout(() => { backdrop.classList.remove('open'); }, 280);
 }
 
 let toastTimer = null;

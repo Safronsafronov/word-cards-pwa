@@ -99,6 +99,10 @@ export class WordBaseView {
     });
   }
 
+  get isLinked() {
+    return this.store.isLinked(this.currentCollection.id);
+  }
+
   renderDetail() {
     const items = this.filteredItems;
     const hasQuery = this.searchText.trim().length > 0;
@@ -106,8 +110,12 @@ export class WordBaseView {
       <div class="wl-header">
         <button class="icon-btn sm" data-action="back-to-grid">${iconMarkup('arrowLeft')}</button>
         <span class="wl-title">${escapeHTML(this.currentCollection.title)}</span>
+        ${this.isLinked ? `
+        <button class="sheet-refresh" data-action="refresh-sheet" aria-label="Refresh from Google Sheet">${iconMarkup('refresh')}</button>
+        ` : `
         <button class="icon-btn sm" data-action="swap-collection">${iconMarkup('swap')}</button>
         <button class="wl-select-btn" data-action="toggle-selection">${this.selectionMode ? 'Done' : 'Select'}</button>
+        `}
       </div>
       <div class="search-bar">
         ${iconMarkup('search')}
@@ -181,8 +189,12 @@ export class WordBaseView {
 
     // detail mode
     this.container.querySelector('[data-action="back-to-grid"]').onclick = () => { this.mode = 'grid'; this.currentCollection = null; this.render(); };
-    this.container.querySelector('[data-action="swap-collection"]').onclick = () => this.store.swapWordAndTranslation(this.currentCollection.id);
-    this.container.querySelector('[data-action="toggle-selection"]').onclick = () => {
+    const refresh = this.container.querySelector('[data-action="refresh-sheet"]');
+    if (refresh) refresh.onclick = () => this.refreshSheet(refresh);
+    const swap = this.container.querySelector('[data-action="swap-collection"]');
+    if (swap) swap.onclick = () => this.store.swapWordAndTranslation(this.currentCollection.id);
+    const select = this.container.querySelector('[data-action="toggle-selection"]');
+    if (select) select.onclick = () => {
       this.selectionMode = !this.selectionMode;
       if (!this.selectionMode) this.selectedIDs.clear();
       this.render();
@@ -227,6 +239,7 @@ export class WordBaseView {
   }
 
   bindWordRows() {
+    if (this.isLinked) return; // mirrored from the sheet: read-only
     this.container.querySelectorAll('[data-action="word-row"]').forEach(row => {
       const id = row.dataset.id;
       this.bindLongPress(row, () => this.confirmDeleteWord(id));
@@ -318,20 +331,107 @@ export class WordBaseView {
   }
 
   openAddActions() {
+    if (this.isLinked) { this.openSheetActions(); return; }
     openSheet({
       title: 'Add to Collection',
       bodyHTML: `
         <button class="secondary-list-btn" data-action="add-card">Add Card</button>
         <button class="secondary-list-btn" data-action="import-csv">Import CSV</button>
+        <button class="secondary-list-btn" data-action="connect-sheet">Connect Google Sheet</button>
         <button class="secondary-list-btn" data-action="cancel">Cancel</button>
       `,
       showHeader: false,
       onOpen: (body) => {
         body.querySelector('[data-action="add-card"]').onclick = () => { closeSheet(); this.openWordEditor({ mode: 'add' }); };
         body.querySelector('[data-action="import-csv"]').onclick = () => { closeSheet(); this.triggerCSVImport(); };
+        body.querySelector('[data-action="connect-sheet"]').onclick = () => { closeSheet(); this.openLinkPrompt(); };
         body.querySelector('[data-action="cancel"]').onclick = () => closeSheet();
       },
     });
+  }
+
+  // ---------- Google Sheet ----------
+
+  openSheetActions() {
+    const id = this.currentCollection.id;
+    openSheet({
+      title: 'Google Sheet',
+      bodyHTML: `
+        <button class="secondary-list-btn" data-action="change-link">Change Link</button>
+        <button class="secondary-list-btn" data-action="disconnect">Disconnect</button>
+        <button class="secondary-list-btn" data-action="cancel">Cancel</button>
+      `,
+      showHeader: false,
+      onOpen: (body) => {
+        body.querySelector('[data-action="change-link"]').onclick = () => { closeSheet(); this.openLinkPrompt(); };
+        body.querySelector('[data-action="disconnect"]').onclick = () => { closeSheet(); this.store.disconnectSheet(id); };
+        body.querySelector('[data-action="cancel"]').onclick = () => closeSheet();
+      },
+    });
+  }
+
+  openLinkPrompt() {
+    const collection = this.currentCollection;
+    openSheet({
+      title: 'Google Sheet',
+      bodyHTML: `
+        <div class="form-row">
+          <label>Sheet link</label>
+          <input type="text" id="sheet-link" autocapitalize="off" autocorrect="off" spellcheck="false" value="${escapeHTML(collection.sheetURL || '')}">
+          <label>Column 1: phrase, column 2: translation. The collection will mirror the sheet.</label>
+        </div>
+      `,
+      doneLabel: 'Connect',
+      onDone: () => {
+        const link = document.getElementById('sheet-link').value;
+        if (!link.trim()) return false;
+        this.connectSheet(collection.id, link);
+      },
+    });
+  }
+
+  async connectSheet(collectionID, link) {
+    showToast('Loading the sheet…');
+    let rows;
+    try {
+      rows = await this.store.fetchSheetRows(link);
+    } catch (error) {
+      showToast(error.message);
+      return;
+    }
+    const connect = () => {
+      this.selectionMode = false;
+      this.selectedIDs.clear();
+      this.store.connectSheet(collectionID, link, rows);
+      showToast('Google Sheet connected.');
+    };
+    const removals = this.store.removalCount(collectionID, rows);
+    if (removals === 0) { connect(); return; }
+
+    openSheet({
+      title: 'Replace Cards?',
+      bodyHTML: `
+        <p style="font-size:14px;color:var(--text-secondary);margin:8px 0 16px;">Cards not in the sheet will be deleted with their progress: ${removals}.</p>
+        <button class="secondary-list-btn destructive" data-action="confirm-replace">Replace</button>
+        <button class="secondary-list-btn" data-action="cancel">Cancel</button>
+      `,
+      showHeader: false,
+      onOpen: (body) => {
+        body.querySelector('[data-action="confirm-replace"]').onclick = () => { closeSheet(); connect(); };
+        body.querySelector('[data-action="cancel"]').onclick = () => closeSheet();
+      },
+    });
+  }
+
+  async refreshSheet(button) {
+    button.disabled = true;
+    try {
+      await this.store.syncSheet(this.currentCollection.id);
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      button.disabled = false;
+    }
   }
 
   triggerCSVImport() {

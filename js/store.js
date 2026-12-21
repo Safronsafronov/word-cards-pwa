@@ -3,6 +3,7 @@
 
 import { uuid, makeCollection, makeVocabItem, makeReviewEvent, CardFrontSide } from './models.js';
 import { startOfDay, addDays, weekStart, dayKey } from './dateutils.js';
+import { exportURL, sheetRows, mergeSheet, isHeaderRow, parseFrontSide } from './sheetSync.js';
 
 const STORAGE_KEY = 'wordcardsmvp.state.v1';
 const SAVE_DEBOUNCE_MS = 250;
@@ -38,6 +39,7 @@ export class VocabStore extends Emitter {
     this._pendingSaveTimer = null;
     this._cachedCoreAggregates = null;
     this._cachedCollectionMetrics = null;
+    this._syncingCollectionIDs = new Set();
 
     this._ready = this._load();
   }
@@ -402,6 +404,88 @@ export class VocabStore extends Emitter {
     return { scopeItems, scopedEvents, todayScopedEvents, seenEverIDs, seenTodayIDs, allSeenTodayIDs, dayStart, nextDayStart };
   }
 
+  // ---------- Google Sheets ----------
+
+  isLinked(collectionID) {
+    return this.collections.some(c => c.id === collectionID && c.sheetURL);
+  }
+
+  // Downloads and validates a sheet. Changes nothing.
+  async fetchSheetRows(link) {
+    const url = exportURL(link);
+    if (!url) throw new Error('This is not a Google Sheets link.');
+
+    // The browser reports a private sheet and a missing network the same way.
+    const unavailable = 'Could not load the sheet. Check your connection and that it is shared with "Anyone with the link".';
+    let text;
+    try {
+      const response = await fetch(url, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(20000) });
+      if (!response.ok || !(response.headers.get('content-type') || '').startsWith('text/csv')) throw new Error();
+      text = await response.text();
+    } catch {
+      throw new Error(unavailable);
+    }
+
+    const rows = sheetRows(text);
+    if (!rows.some(r => r.translation)) throw new Error('The sheet has no rows with both a phrase and a translation.');
+    return rows;
+  }
+
+  // How many cards would be deleted if the collection mirrored these rows.
+  removalCount(collectionID, rows) {
+    return mergeSheet(this.items, rows, collectionID).removedIDs.size;
+  }
+
+  connectSheet(collectionID, link, rows) {
+    const collection = this.collections.find(c => c.id === collectionID);
+    if (!collection) return;
+    collection.sheetURL = link.trim();
+    this._applySheetRows(rows, collectionID);
+    this._commitChange();
+  }
+
+  disconnectSheet(collectionID) {
+    const collection = this.collections.find(c => c.id === collectionID);
+    if (!collection) return;
+    delete collection.sheetURL;
+    this._commitChange();
+  }
+
+  async syncSheet(collectionID) {
+    const link = this.collections.find(c => c.id === collectionID)?.sheetURL;
+    if (!link || this._syncingCollectionIDs.has(collectionID)) return;
+    this._syncingCollectionIDs.add(collectionID);
+    try {
+      const rows = await this.fetchSheetRows(link);
+      // The collection may have been deleted, disconnected or relinked while loading.
+      if (this.collections.find(c => c.id === collectionID)?.sheetURL !== link) return;
+      if (this._applySheetRows(rows, collectionID)) this._commitChange();
+    } finally {
+      this._syncingCollectionIDs.delete(collectionID);
+    }
+  }
+
+  // Silent refresh of every linked collection; failures leave the collection as it was.
+  syncAllSheets() {
+    for (const c of this.collections) {
+      if (c.sheetURL) this.syncSheet(c.id).catch(() => {});
+    }
+  }
+
+  _applySheetRows(rows, collectionID) {
+    const result = mergeSheet(this.items, rows, collectionID);
+    if (!result.changed) return false;
+    this.items = result.items;
+    this.reviewEvents = this.reviewEvents.filter(e => !result.removedIDs.has(e.itemID));
+    return true;
+  }
+
+  _commitChange() {
+    this._invalidateDerivedCaches();
+    this._emitAll();
+    this._scheduleSave();
+  }
+
   // ---------- CSV import/export (ported verbatim) ----------
 
   importCSV(text, targetCollectionID = null) {
@@ -412,7 +496,7 @@ export class VocabStore extends Emitter {
     const destinationID = this._resolveImportCollection(targetCollectionID);
     const delimiter = this._detectDelimiter(lines[0]);
     const parsedRows = lines.map(l => this._parseCSVLine(l, delimiter));
-    const hasHeader = this._isHeaderRow(parsedRows[0]);
+    const hasHeader = isHeaderRow(parsedRows[0]);
     const dataRows = hasHeader ? parsedRows.slice(1) : parsedRows;
 
     let added = 0, skipped = 0;
@@ -426,7 +510,7 @@ export class VocabStore extends Emitter {
       if (!english || !translation) { skipped++; continue; }
       const pair = this._normalizedPair(english, translation);
       if (existingPairs.has(pair) || newPairs.has(pair)) { skipped++; continue; }
-      const frontSide = row.length >= 3 ? (this._parseFrontSide(row[2]) || CardFrontSide.english) : CardFrontSide.english;
+      const frontSide = row.length >= 3 ? (parseFrontSide(row[2]) || CardFrontSide.english) : CardFrontSide.english;
       this.items.push(makeVocabItem({ collectionID: destinationID, english, translation, frontSide }));
       newPairs.add(pair);
       added++;
@@ -482,22 +566,6 @@ export class VocabStore extends Emitter {
     }
     result.push(current);
     return result;
-  }
-
-  _isHeaderRow(row) {
-    if (row.length < 2) return false;
-    const first = row[0].trim().toLowerCase();
-    const second = row[1].trim().toLowerCase();
-    const h1 = ['english', 'word', 'term'];
-    const h2 = ['translation', 'meaning'];
-    return h1.includes(first) && h2.includes(second);
-  }
-
-  _parseFrontSide(value) {
-    const v = value.trim().toLowerCase();
-    if (['english', 'en', 'word', 'term'].includes(v)) return CardFrontSide.english;
-    if (['translation', 'ru', 'target'].includes(v)) return CardFrontSide.translation;
-    return null;
   }
 
   _csvEscape(value) {
@@ -605,7 +673,7 @@ export class VocabStore extends Emitter {
       if (!english || !translation) continue;
       const pair = this._normalizedPair(english, translation);
       if (existingPairs.has(pair)) continue;
-      const frontSide = row.length >= 3 ? (this._parseFrontSide(row[2]) || CardFrontSide.english) : CardFrontSide.english;
+      const frontSide = row.length >= 3 ? (parseFrontSide(row[2]) || CardFrontSide.english) : CardFrontSide.english;
       this.items.push(makeVocabItem({ collectionID, english, translation, frontSide }));
       existingPairs.add(pair);
       added++;
