@@ -1,4 +1,4 @@
-const CACHE_NAME = 'wordcardsmvp-v3';
+const CACHE_NAME = 'wordcardsmvp-v4';
 
 const PRECACHE_URLS = [
   './',
@@ -12,6 +12,7 @@ const PRECACHE_URLS = [
   'js/icons.js',
   'js/ui.js',
   'js/sheetSync.js',
+  'js/sheetWrite.js',
   'js/views/collectionFilter.js',
   'js/views/training.js',
   'js/views/wordbase.js',

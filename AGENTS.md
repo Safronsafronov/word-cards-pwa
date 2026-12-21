@@ -11,7 +11,7 @@
 | Интервалы, статусы | `js/store.js`: `_scheduleNextReview`, `sessionRepeatGap`, `learningBucket` | [spaced-repetition](docs/spaced-repetition.md) |
 | Тренировка | `js/views/training.js` | [training](docs/training.md) |
 | Подборки и карточки | `js/views/wordbase.js`, `js/views/collectionFilter.js` | [word-base](docs/word-base.md) |
-| Google Таблицы | `js/sheetSync.js`, `js/store.js`: `syncSheet` | [word-base](docs/word-base.md) |
+| Google Таблицы | `js/sheetSync.js`, `js/sheetWrite.js`, `js/store.js`: `syncSheet` | [word-base](docs/word-base.md) |
 | Импорт, экспорт, настройки | `js/store.js`, `js/views/settings.js` | [csv-import-export](docs/csv-import-export.md) |
 | Статистика | `js/views/statistics.js` | [statistics](docs/statistics.md) |
 | Цвета, шрифты, отступы | `styles.css` | [design-system](docs/design-system.md) |

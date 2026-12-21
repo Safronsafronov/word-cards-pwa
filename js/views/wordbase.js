@@ -114,8 +114,8 @@ export class WordBaseView {
         <button class="sheet-refresh" data-action="refresh-sheet" aria-label="Refresh from Google Sheet">${iconMarkup('refresh')}</button>
         ` : `
         <button class="icon-btn sm" data-action="swap-collection">${iconMarkup('swap')}</button>
-        <button class="wl-select-btn" data-action="toggle-selection">${this.selectionMode ? 'Done' : 'Select'}</button>
         `}
+        <button class="wl-select-btn" data-action="toggle-selection">${this.selectionMode ? 'Done' : 'Select'}</button>
       </div>
       <div class="search-bar">
         ${iconMarkup('search')}
@@ -216,6 +216,7 @@ export class WordBaseView {
     const fab = this.container.querySelector('[data-action="fab-action"]');
     if (fab) fab.onclick = () => {
       if (this.selectionMode) {
+        if (this.isLinked) { this.confirmDeleteSheetWords([...this.selectedIDs]); return; }
         this.store.deleteItems(this.selectedIDs);
         this.selectedIDs.clear();
         this.selectionMode = false;
@@ -239,10 +240,10 @@ export class WordBaseView {
   }
 
   bindWordRows() {
-    if (this.isLinked) return; // mirrored from the sheet: read-only
+    const linked = this.isLinked; // mirrored from the sheet: changes go there first
     this.container.querySelectorAll('[data-action="word-row"]').forEach(row => {
       const id = row.dataset.id;
-      this.bindLongPress(row, () => this.confirmDeleteWord(id));
+      this.bindLongPress(row, () => (linked ? this.confirmDeleteSheetWords([id]) : this.confirmDeleteWord(id)));
       row.addEventListener('click', () => {
         if (this.selectionMode) {
           if (this.selectedIDs.has(id)) this.selectedIDs.delete(id); else this.selectedIDs.add(id);
@@ -311,6 +312,36 @@ export class WordBaseView {
     });
   }
 
+  confirmDeleteSheetWords(ids) {
+    const collectionID = this.currentCollection.id;
+    openSheet({
+      title: 'Delete Card',
+      bodyHTML: `
+        <p style="font-size:14px;color:var(--text-secondary);margin:8px 0 16px;">Cards to delete: ${ids.length}. Their rows will be deleted from the Google Sheet too.</p>
+        <button class="secondary-list-btn destructive" data-action="confirm-delete">Delete</button>
+        <button class="secondary-list-btn" data-action="cancel">Cancel</button>
+      `,
+      showHeader: false,
+      onOpen: (body) => {
+        body.querySelector('[data-action="confirm-delete"]').onclick = () => { closeSheet(); this.deleteSheetWords(collectionID, ids); };
+        body.querySelector('[data-action="cancel"]').onclick = () => closeSheet();
+      },
+    });
+  }
+
+  async deleteSheetWords(collectionID, ids) {
+    showToast('Deleting from the sheet…');
+    try {
+      await this.store.deleteSheetWords(collectionID, ids);
+      this.selectedIDs.clear();
+      this.selectionMode = false;
+      this.render();
+      showToast('Deleted.');
+    } catch (error) {
+      showToast(error.message);
+    }
+  }
+
   openCreateCollection() {
     openSheet({
       title: 'Create Collection',
@@ -368,6 +399,17 @@ export class WordBaseView {
         body.querySelector('[data-action="cancel"]').onclick = () => closeSheet();
       },
     });
+  }
+
+  async saveSheetWord(item, english, translation, frontSide) {
+    showToast('Saving to the sheet…');
+    try {
+      await this.store.saveSheetWord(item.id, english, translation, frontSide);
+      showToast('Saved.');
+    } catch (error) {
+      showToast(error.message);
+      this.openWordEditor({ mode: 'edit', item: { ...item, english, translation, frontSide } });
+    }
   }
 
   openLinkPrompt() {
@@ -490,6 +532,7 @@ export class WordBaseView {
           return false;
         }
         if (mode === 'add') this.store.addWord(this.currentCollection.id, eng, tr, frontSide);
+        else if (this.store.isLinked(item.collectionID)) this.saveSheetWord(item, eng, tr, frontSide);
         else this.store.updateWord(item.id, eng, tr, frontSide);
       },
       onOpen: (body) => {

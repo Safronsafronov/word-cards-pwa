@@ -4,6 +4,7 @@
 import { uuid, makeCollection, makeVocabItem, makeReviewEvent, CardFrontSide } from './models.js';
 import { startOfDay, addDays, weekStart, dayKey } from './dateutils.js';
 import { exportURL, sheetRows, mergeSheet, isHeaderRow, parseFrontSide } from './sheetSync.js';
+import { writeSheetRow, deleteSheetRows, assignSheetIDs } from './sheetWrite.js';
 
 const STORAGE_KEY = 'wordcardsmvp.state.v1';
 const SAVE_DEBOUNCE_MS = 250;
@@ -40,6 +41,8 @@ export class VocabStore extends Emitter {
     this._cachedCoreAggregates = null;
     this._cachedCollectionMetrics = null;
     this._syncingCollectionIDs = new Set();
+    this._writingCollectionIDs = new Set();
+    this._sheetWrites = 0; // bumped around every write, to drop downloads that overlap one
 
     this._ready = this._load();
   }
@@ -442,6 +445,7 @@ export class VocabStore extends Emitter {
     collection.sheetURL = link.trim();
     this._applySheetRows(rows, collectionID);
     this._commitChange();
+    this.syncSheet(collectionID).catch(() => {}); // writes the missing row ids
   }
 
   disconnectSheet(collectionID) {
@@ -451,12 +455,59 @@ export class VocabStore extends Emitter {
     this._commitChange();
   }
 
+  // Changes the sheet first, then the collection.
+  async saveSheetWord(id, english, translation, frontSide) {
+    const item = this.items.find(i => i.id === id);
+    if (!item) return;
+    await this._writeSheet(item.collectionID, async (link) => {
+      await writeSheetRow(link, item.english, english.trim(), translation.trim(), frontSide);
+      this.updateWord(id, english, translation, frontSide);
+    });
+  }
+
+  async deleteSheetWords(collectionID, ids) {
+    const doomed = new Set(ids);
+    const phrases = this.items.filter(i => i.collectionID === collectionID && doomed.has(i.id)).map(i => i.english);
+    await this._writeSheet(collectionID, async (link) => {
+      await deleteSheetRows(link, phrases);
+      this.deleteItems(doomed);
+    });
+  }
+
+  async _writeSheet(collectionID, write) {
+    const link = this.collections.find(c => c.id === collectionID)?.sheetURL;
+    if (!link) throw new Error('This collection is not connected to a sheet.');
+    if (this._writingCollectionIDs.has(collectionID)) throw new Error('Still saving the previous change.');
+
+    this._writingCollectionIDs.add(collectionID);
+    this._sheetWrites++;
+    try {
+      await write(link);
+    } finally {
+      this._writingCollectionIDs.delete(collectionID);
+      this._sheetWrites++;
+    }
+  }
+
   async syncSheet(collectionID) {
     const link = this.collections.find(c => c.id === collectionID)?.sheetURL;
     if (!link || this._syncingCollectionIDs.has(collectionID)) return;
     this._syncingCollectionIDs.add(collectionID);
     try {
-      const rows = await this.fetchSheetRows(link);
+      let writes = this._sheetWrites;
+      let rows = await this.fetchSheetRows(link);
+      if (rows.some(r => !r.sheetID) && !this._writingCollectionIDs.has(collectionID)) {
+        try {
+          await this._writeSheet(collectionID, assignSheetIDs);
+          writes = this._sheetWrites;
+          rows = await this.fetchSheetRows(link);
+        } catch {
+          // No edit access: cards are matched by phrase, as before.
+          writes = this._sheetWrites;
+        }
+      }
+      // Rows downloaded around a write may still hold the old phrase, which would drop the card's progress.
+      if (writes !== this._sheetWrites || this._writingCollectionIDs.has(collectionID)) return;
       // The collection may have been deleted, disconnected or relinked while loading.
       if (this.collections.find(c => c.id === collectionID)?.sheetURL !== link) return;
       if (this._applySheetRows(rows, collectionID)) this._commitChange();

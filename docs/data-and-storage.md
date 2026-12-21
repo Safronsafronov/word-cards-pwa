@@ -2,7 +2,7 @@
 
 ## Модели (`js/models.js`)
 
-**Карточка**: `id`, `collectionID`, `english`, `translation`, `frontSide`, `nextReview`, `cycleStatus`, `cycleStreak`, `lapses`, `createdAt`. Поля `intervalDays`, `easeFactor`, `learningState`, `learningStepIndex` записываются, но на расписание не влияют.
+**Карточка**: `id`, `collectionID`, `english`, `translation`, `frontSide`, `nextReview`, `cycleStatus`, `cycleStreak`, `lapses`, `createdAt`, `sheetID` (ID строки таблицы, только у связанных карточек). Поля `intervalDays`, `easeFactor`, `learningState`, `learningStepIndex` записываются, но на расписание не влияют.
 
 **Подборка**: `id`, `title`, `createdAt`, `sheetURL` (только у связанных с таблицей).
 

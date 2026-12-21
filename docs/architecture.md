@@ -14,6 +14,7 @@ index.html ── js/app.js ── VocabStore (js/store.js) ── localStorage
 | `js/swipe.js` | переключение вкладок свайпом |
 | `js/store.js` | состояние и бизнес-логика |
 | `js/models.js` | модели и константы |
+| `js/sheetWrite.js` | запись правки слова в Google Таблицу |
 | `js/sheetSync.js` | ссылка Google Таблицы, разбор CSV, слияние с подборкой |
 | `js/views/` | экраны и выбор подборок |
 | `js/ui.js` | всплывающие листы, уведомления, экранирование HTML |
