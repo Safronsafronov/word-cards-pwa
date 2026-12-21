@@ -605,6 +605,18 @@ button {
 .fab.danger { background: var(--destructive); box-shadow: 0 0 12px rgba(140,73,26,0.45); }
 .fab:disabled { opacity: 0.45; }
 
+.sheet-refresh {
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  opacity: 0.7;
+}
+.sheet-refresh svg { width: 15px; height: 15px; }
+.sheet-refresh:disabled { opacity: 0.35; }
+
 /* ---------- Collections grid ---------- */
 
 .collections-grid {

@@ -47,10 +47,11 @@ export class SettingsOverlay {
   }
 
   openImportTargetPicker() {
-    if (this.store.collections.length === 0) { showToast('Create a collection first.'); return; }
+    const targets = this.store.collections.filter(c => !c.sheetURL);
+    if (targets.length === 0) { showToast('Create a collection first.'); return; }
     openSheet({
       title: 'Where to import?',
-      bodyHTML: this.store.collections.map(c => `<button class="secondary-list-btn" data-id="${c.id}">${escapeHTML(c.title)}</button>`).join('')
+      bodyHTML: targets.map(c => `<button class="secondary-list-btn" data-id="${c.id}">${escapeHTML(c.title)}</button>`).join('')
         + `<button class="secondary-list-btn" data-action="cancel">Cancel</button>`,
       showHeader: false,
       onOpen: (body) => {

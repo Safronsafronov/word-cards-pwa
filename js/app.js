@@ -93,6 +93,7 @@ async function main() {
   // ---------- App-time tracking (mirrors scenePhase handling in WordCardsMVPApp.swift) ----------
 
   store.appDidBecomeActive();
+  store.syncAllSheets();
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
@@ -100,6 +101,7 @@ async function main() {
       store.flushSaveNow();
     } else {
       store.appDidBecomeActive();
+      store.syncAllSheets();
     }
   });
 

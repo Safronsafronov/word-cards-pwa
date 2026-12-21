@@ -194,7 +194,7 @@ export class TrainingView {
         <div class="left"><button class="back-btn" data-action="pause-session">${iconMarkup('arrowLeft')}<span>Back</span></button></div>
         <div class="center-count">${this.processedTodayCount}</div>
         <div class="right">
-          <button class="icon-btn sm" data-action="edit-current" ${!item ? 'disabled style="opacity:.45"' : ''}>${iconMarkup('pencil')}</button>
+          <button class="icon-btn sm" data-action="edit-current" ${!item || this.store.isLinked(item.collectionID) ? 'disabled style="opacity:.45"' : ''}>${iconMarkup('pencil')}</button>
           <button class="icon-btn" data-action="open-settings">${iconMarkup('gear')}</button>
         </div>
       </div>
@@ -500,13 +500,16 @@ export class TrainingView {
     if (!(this.hasPausedSession || this.sessionStarted)) return;
     const byID = new Map(this.store.items.map(i => [i.id, i]));
 
-    if (this.currentItem) this.currentItem = byID.get(this.currentItem.id) || null;
+    if (this.currentItem) {
+      this.currentItem = byID.get(this.currentItem.id) || null;
+      if (!this.currentItem) this.isFlipped = false;
+    }
     this.sessionQueue = this.sessionQueue.map(i => byID.get(i.id)).filter(Boolean);
     this.revisitQueue = this.revisitQueue
       .map(r => (byID.has(r.item.id) ? { item: byID.get(r.item.id), stepsRemaining: r.stepsRemaining } : null))
       .filter(Boolean);
 
-    if (this.currentItem == null && this.sessionQueue.length > 0) this.currentItem = this.sessionQueue.shift();
+    if (this.currentItem == null) this.currentItem = this.dequeueNextItem();
   }
 }
 
