@@ -1060,7 +1060,8 @@ button {
 
 .form-row { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
 .form-row label { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
-.form-row input[type=text] {
+.form-row textarea { resize: none; line-height: 1.35; }
+.form-row input[type=text], .form-row textarea {
   font-family: var(--font-body);
   font-size: 16px;
   padding: 12px 14px;

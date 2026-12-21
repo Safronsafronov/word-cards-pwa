@@ -96,26 +96,44 @@ async function open(link) {
   return { spreadsheetId, gid, tabURL, revision, records: await readRecords(tabURL) };
 }
 
+// The text of the third column: an empty one already means "english", so it stays empty.
+function sideCell(record, frontSide) {
+  if (frontSide === 'translation') return 'ru';
+  return ['translation', 'ru', 'target'].includes((record[2] || '').trim().toLowerCase()) ? 'en' : null;
+}
+
+// Writes [column, text] pairs into one row and checks that the sheet has them.
+async function writeCells({ spreadsheetId, gid, tabURL, revision }, row, cells) {
+  await save(spreadsheetId, revision, cells.map(([column, text]) => setCell(gid, row, column, text)));
+  const written = (await readRecords(tabURL))[row] || [];
+  if (cells.some(([column, text]) => (written[column] || '').trim() !== text)) {
+    throw new Error('The sheet did not confirm the change. Refresh and check it.');
+  }
+}
+
+// Writes a new row under the last filled one and returns its id.
+export async function addSheetRow(link, phrase, translation, frontSide) {
+  const sheet = await open(link);
+  const { records } = sheet;
+  if (findRow(records, phrase) >= 0) throw new Error('This word is already in the sheet.');
+
+  const row = records.reduce((last, r, i) => ((r[0] || '').trim() || (r[1] || '').trim() ? i + 1 : last), 0);
+  const side = sideCell(records[row] || [], frontSide);
+  const id = String(biggestID(records) + 1);
+  await writeCells(sheet, row, [[0, phrase], [1, translation], ...(side ? [[2, side]] : []), [ID_COLUMN, id]]);
+  return id;
+}
+
 export async function writeSheetRow(link, oldPhrase, phrase, translation, frontSide) {
-  const { spreadsheetId, gid, tabURL, revision, records } = await open(link);
+  const sheet = await open(link);
+  const { records } = sheet;
   const row = findRow(records, oldPhrase);
   if (row < 0) throw new Error('The word is no longer in the sheet. Refresh and try again.');
   const sameRow = findRow(records, phrase);
   if (sameRow >= 0 && sameRow !== row) throw new Error('This word is already in another row.');
 
-  // An empty third column already means "english", so leave it empty.
-  const oldSide = (records[row][2] || '').trim().toLowerCase();
-  let side = null;
-  if (frontSide === 'translation') side = 'ru';
-  else if (['translation', 'ru', 'target'].includes(oldSide)) side = 'en';
-
-  const cells = [phrase, translation, ...(side ? [side] : [])];
-  await save(spreadsheetId, revision, cells.map((text, column) => setCell(gid, row, column, text)));
-
-  const written = (await readRecords(tabURL))[row] || [];
-  if (cells.some((text, column) => (written[column] || '').trim() !== text)) {
-    throw new Error('The sheet did not confirm the change. Refresh and check it.');
-  }
+  const side = sideCell(records[row], frontSide);
+  await writeCells(sheet, row, [[0, phrase], [1, translation], ...(side ? [[2, side]] : [])]);
 }
 
 // Deletes every row with one of these phrases, so that a repeated one does not come back as a new card.
@@ -134,6 +152,11 @@ export async function deleteSheetRows(link, phrases) {
     throw new Error('The sheet did not confirm the deletion. Refresh and check it.');
   }
 }
+
+const biggestID = (records) => records.reduce((max, r) => {
+  const id = (r[ID_COLUMN] || '').trim();
+  return isSheetID(id) ? Math.max(max, Number(id)) : max;
+}, 0);
 
 // Rows with a phrase that still need an id: an empty cell, or an id copied from a row above.
 // A cell with anything else in it belongs to the user and is left alone.
@@ -156,7 +179,7 @@ export async function assignSheetIDs(link) {
   if (!rowsWithoutID(await readRecords(target(link).tabURL)).length) return;
   const { spreadsheetId, gid, revision, records } = await open(link);
   // Numbering goes on from the biggest id in the column.
-  let last = records.reduce((max, r) => (isSheetID((r[ID_COLUMN] || '').trim()) ? Math.max(max, Number(r[ID_COLUMN])) : max), 0);
+  let last = biggestID(records);
   const commands = rowsWithoutID(records).map(row => setCell(gid, row, ID_COLUMN, String(++last)));
   if (commands.length) await save(spreadsheetId, revision, commands);
 }
