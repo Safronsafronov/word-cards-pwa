@@ -4,7 +4,7 @@
 import { uuid, makeCollection, makeVocabItem, makeReviewEvent, CardFrontSide } from './models.js';
 import { startOfDay, addDays, weekStart, dayKey } from './dateutils.js';
 import { exportURL, sheetRows, mergeSheet, isHeaderRow, parseFrontSide } from './sheetSync.js';
-import { writeSheetRow, deleteSheetRows, assignSheetIDs } from './sheetWrite.js';
+import { writeSheetRow, deleteSheetRows, assignSheetIDs, addSheetRow } from './sheetWrite.js';
 
 const STORAGE_KEY = 'wordcardsmvp.state.v1';
 const SAVE_DEBOUNCE_MS = 250;
@@ -482,6 +482,15 @@ export class VocabStore extends Emitter {
     await this._writeSheet(item.collectionID, async (link) => {
       await writeSheetRow(link, item.english, english.trim(), translation.trim(), frontSide);
       this.updateWord(id, english, translation, frontSide);
+    });
+  }
+
+  async addSheetWord(collectionID, english, translation, frontSide) {
+    await this._writeSheet(collectionID, async (link) => {
+      const sheetID = await addSheetRow(link, english.trim(), translation.trim(), frontSide);
+      const item = makeVocabItem({ collectionID, english: english.trim(), translation: translation.trim(), frontSide });
+      this.items.push({ ...item, sheetID });
+      this._commitChange();
     });
   }
 

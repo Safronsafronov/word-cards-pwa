@@ -484,12 +484,14 @@ export class WordBaseView {
     openSheet({
       title: 'Google Sheet',
       bodyHTML: `
+        <button class="secondary-list-btn" data-action="add-card">Add Card</button>
         <button class="secondary-list-btn" data-action="change-link">Change Link</button>
         <button class="secondary-list-btn" data-action="disconnect">Disconnect</button>
         <button class="secondary-list-btn" data-action="cancel">Cancel</button>
       `,
       showHeader: false,
       onOpen: (body) => {
+        body.querySelector('[data-action="add-card"]').onclick = () => { closeSheet(); this.openWordEditor({ mode: 'add' }); };
         body.querySelector('[data-action="change-link"]').onclick = () => { closeSheet(); this.openLinkPrompt(); };
         body.querySelector('[data-action="disconnect"]').onclick = () => { closeSheet(); this.store.disconnectSheet(id); };
         body.querySelector('[data-action="cancel"]').onclick = () => closeSheet();
@@ -505,6 +507,17 @@ export class WordBaseView {
     } catch (error) {
       showToast(error.message);
       this.openWordEditor({ mode: 'edit', item: { ...item, english, translation, frontSide } });
+    }
+  }
+
+  async addSheetWord(collectionID, english, translation, frontSide) {
+    showToast('Adding to the sheet…');
+    try {
+      await this.store.addSheetWord(collectionID, english, translation, frontSide);
+      showToast('Added.');
+    } catch (error) {
+      showToast(error.message);
+      this.openWordEditor({ mode: 'add', item: { english, translation, frontSide } });
     }
   }
 
@@ -598,11 +611,11 @@ export class WordBaseView {
     const body = `
       <div class="form-row">
         <label>Word</label>
-        <input type="text" id="we-english" value="${escapeHTML(english)}">
+        <textarea id="we-english" rows="4">${escapeHTML(english)}</textarea>
       </div>
       <div class="form-row">
         <label>Translation</label>
-        <input type="text" id="we-translation" value="${escapeHTML(translation)}">
+        <textarea id="we-translation" rows="4">${escapeHTML(translation)}</textarea>
       </div>
       <div class="form-row">
         <label>Front Side</label>
@@ -614,21 +627,26 @@ export class WordBaseView {
     `;
 
     let frontSide = frontSideInit;
+    const collectionID = this.currentCollection.id;
+    const linked = this.isLinked;
 
     openSheet({
       title: mode === 'add' ? 'Add Card' : 'Edit Card',
       bodyHTML: body,
       doneLabel: 'Save',
       onDone: () => {
-        const eng = document.getElementById('we-english').value;
-        const tr = document.getElementById('we-translation').value;
+        const oneLine = (id) => document.getElementById(id).value.replace(/\s*[\r\n]+\s*/g, ' ');
+        const eng = oneLine('we-english');
+        const tr = oneLine('we-translation');
         if (!eng.trim() || !tr.trim()) return false;
-        if (eng.trim().length > CardTextRules.maxRecommendedLength || tr.trim().length > CardTextRules.maxRecommendedLength) {
+        const max = CardTextRules.maxRecommendedLength; // a sheet takes any length, so its cards are not limited
+        if (!linked && (eng.trim().length > max || tr.trim().length > max)) {
           showToast(`Card is too long. Max ${CardTextRules.maxRecommendedLength} characters.`);
           return false;
         }
-        if (mode === 'add') this.store.addWord(this.currentCollection.id, eng, tr, frontSide);
-        else if (this.store.isLinked(item.collectionID)) this.saveSheetWord(item, eng, tr, frontSide);
+        if (mode === 'add' && linked) this.addSheetWord(collectionID, eng, tr, frontSide);
+        else if (mode === 'add') this.store.addWord(collectionID, eng, tr, frontSide);
+        else if (linked) this.saveSheetWord(item, eng, tr, frontSide);
         else this.store.updateWord(item.id, eng, tr, frontSide);
       },
       onOpen: (body) => {
